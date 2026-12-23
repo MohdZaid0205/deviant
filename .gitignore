@@ -1,0 +1,8 @@
+# python cache and temporary folders
+__pycache__/
+
+# virtual environment
+.env
+
+# vs code insists on shitting this out
+.vscode
