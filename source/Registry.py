@@ -107,6 +107,8 @@ class ToolRegistery[Function: Callable](Registry[Tool]):
 
         return __inner_routine(func)
 
+    # FIXME: remove from registry
     def unregsiter(self, *args, **kwargs) -> ...:
         ...
 
+    # TODO: add invoking methode with proper eroor and reporting
