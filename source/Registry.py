@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from atexit import register
 from dataclasses import dataclass
-import datetime
+import datetime, inspect, traceback
 from enum import Enum, auto
 from typing import Callable, Literal, Optional, Union, Any, overload
 
@@ -9,18 +9,21 @@ from typing import Callable, Literal, Optional, Union, Any, overload
 # abstraction
 class Registry[RegisteryItem](ABC):
 
-    container: set[RegisteryItem] = set()
-
     @abstractmethod
     def register(self, *args, **kwargs) -> ...:
         pass
 
     @abstractmethod
-    def unregsiter(self, *args, **kwargs) -> ...:
+    def unregister(self, *args, **kwargs) -> ...:
         pass
 
 
 class ToolRegistryException(Exception):
+
+    def __init__(self, *args: object) -> None:
+        super().__init__(*args)
+
+class ToolInvokeException(Exception):
 
     def __init__(self, *args: object) -> None:
         super().__init__(*args)
@@ -38,6 +41,9 @@ class Tool:
 
 
 class ToolRegistery[Function: Callable](Registry[Tool]):
+
+    def __init__(self) -> None:
+        self.container: dict[str, Tool] = {}
 
     @overload
     def register(
@@ -98,7 +104,10 @@ class ToolRegistery[Function: Callable](Registry[Tool]):
             item.info = info
             item.args = kwargs
 
-            self.container.add(item)
+            if item.name in self.container:
+                raise ToolRegistryException(f"Tool with name '{item.name}' is already registered.")
+
+            self.container[item.name] = item
             
             return _func
 
@@ -108,7 +117,28 @@ class ToolRegistery[Function: Callable](Registry[Tool]):
         return __inner_routine(func)
 
     # FIXME: remove from registry
-    def unregsiter(self, *args, **kwargs) -> ...:
+    def unregister(self, *args, **kwargs) -> ...:
         ...
 
-    # TODO: add invoking methode with proper eroor and reporting
+    def invoke(self, name: str, **kwargs: Any) -> tuple[Any, list[str]]:
+        if name not in self.container:
+            raise ToolInvokeException(f"Unknown tool '{name}'. Available: {list(self.container)}")
+
+        tool = self.container[name]
+        params = inspect.signature(tool.func).parameters
+        named = {k: p for k, p in params.items()
+                 if p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)}
+        takes_any = any(p.kind is p.VAR_KEYWORD for p in params.values())
+        ignored = [] if takes_any else [k for k in kwargs if k not in named]
+        missing = [str(p) for k, p in named.items()
+                   if k not in kwargs and p.default is p.empty]
+
+        if missing:
+            raise ToolInvokeException(f"Missing required arguments for tool '{name}': {', '.join(missing)}.")
+
+        try:
+            output = tool.func(**{k: v for k, v in kwargs.items() if k not in ignored})
+        except Exception as e:
+            raise ToolInvokeException(f"Error invoking tool '{name}': {str(e)}\n{traceback.format_exc()}") from e
+
+        return output, ignored
